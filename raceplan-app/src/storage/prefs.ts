@@ -16,10 +16,18 @@ export function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+let mirror: ((key: string, value: string) => void) | null = null;
+/** Lets SQLite keep its own copy of every successful write. */
+export function setPrefMirror(fn: (key: string, value: string) => void): void {
+  mirror = fn;
+}
+
 /** Returns false when the write failed, so callers never claim data was saved when it was not. */
 export function writeJson(key: string, value: unknown): boolean {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    const raw = JSON.stringify(value);
+    localStorage.setItem(key, raw);
+    mirror?.(key, raw);
     return true;
   } catch {
     return false;
@@ -37,6 +45,7 @@ export function readString(key: string, fallback: string): string {
 export function writeString(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
+    mirror?.(key, value);
     return true;
   } catch {
     return false;

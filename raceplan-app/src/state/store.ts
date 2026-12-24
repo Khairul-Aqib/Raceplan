@@ -5,7 +5,8 @@ import { analyseTrack, buildCourse } from '../domain/track';
 import { buildRouteForecast, forecastUrl, routeSamples, snapshotSummary, type WeatherSnapshot } from '../domain/weather';
 import type { Activity, Course, Feature, FuelProfile, RaceFormat, RouteForecast, Stop } from '../domain/types';
 import type { Ambition } from '../domain/simulation';
-import { browserHistory, buildBackup, parseBackup } from '../storage/history';
+import { buildBackup, parseBackup } from '../storage/history';
+import { storage } from '../storage';
 import { KEYS, readJson, readString, writeJson, writeString } from '../storage/prefs';
 
 export type PageId = 'overview' | 'athlete' | 'course' | 'strategy' | 'report' | 'settings';
@@ -90,31 +91,46 @@ const sortByDate = (a: Activity[]) => [...a].sort((x, y) => (y.activityDate || '
 let seq = 0;
 const newId = (p: string) => `${p}-${++seq}-${Date.now().toString(36)}`;
 
-const savedFormat = readJson<Partial<Record<'raceFormat' | 'loopCount' | 'loopTimeLimit', string>>>(KEYS.raceFormat, {});
-const savedFuel = readJson<{ name?: string; carbs?: string | number }>(KEYS.fuel, {});
-const savedTraining = readJson<{ phase?: string; note?: string }>(KEYS.training, {});
-const savedTheme: ThemeId = readString(KEYS.theme, 'journal') === 'field' ? 'field' : 'journal';
+/** Saved settings, read at startup and again if SQLite restores any of them. */
+function readPrefs() {
+  const format = readJson<Partial<Record<'raceFormat' | 'loopCount' | 'loopTimeLimit', string>>>(KEYS.raceFormat, {});
+  const fuel = readJson<{ name?: string; carbs?: string | number }>(KEYS.fuel, {});
+  const training = readJson<{ phase?: string; note?: string }>(KEYS.training, {});
+  return {
+    theme: (readString(KEYS.theme, 'journal') === 'field' ? 'field' : 'journal') as ThemeId,
+    fuel: { name: fuel.name || '', carbs: fuel.carbs ?? '' },
+    training: { phase: training.phase || '', note: training.note || '' },
+    format: {
+      format: (format.raceFormat as RaceFormat) || 'point',
+      loopCount: format.loopCount ?? '50',
+      loopTimeLimit: format.loopTimeLimit ?? '24',
+    },
+    weatherHistory: readJson<WeatherSnapshot[]>(KEYS.weather, []),
+  };
+}
+const saved0 = readPrefs();
+
+// Writes wait for the initial load, so an early import cannot replace history that has not been read yet.
+let ready: Promise<unknown> = Promise.resolve();
 
 export const useStore = create<State>((set, get) => ({
   page: 'overview',
   overviewTab: 'dashboard',
-  theme: savedTheme,
+  theme: saved0.theme,
   themeStatus: 'Theme preference is saved on this device.',
 
   activities: [],
   importStatus: 'No files processed yet.',
   storageMode: 'unknown',
   profile: { runnerName: 'Trail Runner', age: '', weight: '', weekly: '', longrun: '', experience: 'Intermediate', resthr: '', maxhr: '', lthr: '', gut: 'some' },
-  fuel: { name: savedFuel.name || '', carbs: savedFuel.carbs ?? '' },
+  fuel: saved0.fuel,
   fuelStatus: 'Fuel preference is saved on this device.',
   ownershipConfirmed: false,
   assessmentRequested: 0,
 
   race: {
     raceName: '', raceDistance: '', date: '', start: '06:00', cutoff: '',
-    format: (savedFormat.raceFormat as RaceFormat) || 'point',
-    loopCount: savedFormat.loopCount ?? '50',
-    loopTimeLimit: savedFormat.loopTimeLimit ?? '24',
+    ...saved0.format,
   },
   course: null,
   courseStatus: 'Upload the GPX for your selected race to begin course analysis.',
@@ -126,10 +142,10 @@ export const useStore = create<State>((set, get) => ({
   forecast: null,
   weatherStatus: 'Weather has not been checked. Forecast availability depends on how far away the race date is. Longer-range planning needs a forecast refresh closer to race day.',
   routeWeatherStatus: 'Route forecast not checked. Upload a GPX and refresh the forecast.',
-  weatherHistory: readJson<WeatherSnapshot[]>(KEYS.weather, []),
+  weatherHistory: saved0.weatherHistory,
   lat: '', lon: '',
 
-  training: { phase: savedTraining.phase || '', note: savedTraining.note || '' },
+  training: saved0.training,
   trainingStatus: 'This setting is stored locally on this device.',
   report: { time: '', avgHr: '', maxHr: '', pace: '', highlight: '' },
   backupText: '',
@@ -174,22 +190,31 @@ export const useStore = create<State>((set, get) => ({
   setReport: (patch) => set((s) => ({ report: { ...s.report, ...patch } })),
   setCoords: (lat, lon) => set({ lat, lon }),
 
-  init: async () => {
-    const res = await browserHistory.load();
-    if (res.source && res.activities.length) {
-      const activities = sortByDate(res.activities);
-      set({ activities, storageMode: res.source, importStatus: `${activities.length} saved activities restored. Source: ${res.source}.`, assessmentRequested: get().assessmentRequested + 1 });
-      // Repair the weaker or stale store from the best recovered snapshot.
-      const repair = await browserHistory.save(activities);
-      if (repair.ok) set({ importStatus: `${activities.length} saved activities restored. Both available storage locations checked. ${repair.message}.` });
-    } else {
-      set({
-        storageMode: 'empty',
-        importStatus: res.errors.length
-          ? 'No saved activity history could be restored. ' + res.errors.join(' · ') + '. Keep a manual activity backup.'
-          : 'No saved activity history found in this browser. If you imported activities in another session, restore your RACEPLAN backup.',
-      });
-    }
+  init: () => {
+    const run = async () => {
+      const res = await storage.load();
+      if (res.restoredPrefs) {
+        const p = readPrefs();
+        set((s) => ({ theme: p.theme, fuel: p.fuel, training: p.training, race: { ...s.race, ...p.format }, weatherHistory: p.weatherHistory }));
+      }
+      if (res.source && res.activities.length) {
+        const activities = sortByDate(res.activities);
+        set({ activities, storageMode: res.backend, importStatus: `${activities.length} saved activities restored. Source: ${res.source}.`, assessmentRequested: get().assessmentRequested + 1 });
+        // Repair the weaker or stale store from the best recovered snapshot.
+        const repair = await storage.save(activities);
+        if (repair.ok) set({ importStatus: `${activities.length} saved activities restored. Storage locations checked. ${repair.message}.` });
+      } else {
+        set({
+          storageMode: res.backend,
+          importStatus: res.errors.length
+            ? 'No saved activity history could be restored. ' + res.errors.join(' · ') + '. Keep a manual activity backup.'
+            : 'No saved activity history found in this browser. If you imported activities in another session, restore your RACEPLAN backup.',
+        });
+      }
+    };
+    // StrictMode calls init twice; run the two one after the other.
+    ready = ready.then(run, run);
+    return ready as Promise<void>;
   },
 
   importFiles: async (files) => {
@@ -198,6 +223,7 @@ export const useStore = create<State>((set, get) => ({
       return;
     }
     set({ importStatus: `Importing ${files.length} file(s). Existing saved history will be preserved...` });
+    await ready;
     const current = [...get().activities];
     const known = new Set(current.map((a) => a.fingerprint).filter(Boolean) as string[]);
     const identities = new Set(current.map(activityIdentity));
@@ -221,7 +247,7 @@ export const useStore = create<State>((set, get) => ({
       }
     }
     const activities = sortByDate(current);
-    const saved = await browserHistory.save(activities);
+    const saved = await storage.save(activities);
     const parts = [`${added} new activity file(s) added. Total activities in history: ${activities.length}.`];
     if (duplicates.length) parts.push(`${duplicates.length} duplicate activity/file(s) skipped: ${duplicates.join('; ')}.`);
     if (errors.length) parts.push('Import errors: ' + errors.join('; ') + '.');
@@ -229,14 +255,15 @@ export const useStore = create<State>((set, get) => ({
     set({
       activities,
       importStatus: parts.join(' '),
-      storageMode: saved.indexedSaved ? 'IndexedDB' : saved.localSaved ? 'browser storage' : 'unavailable',
+      storageMode: saved.backend,
       assessmentRequested: get().assessmentRequested + 1,
     });
     if (activities.length) get().prepareBackup();
   },
 
   clearHistory: async () => {
-    await browserHistory.clear();
+    await ready;
+    await storage.clear();
     set({ activities: [], importStatus: 'Activity history cleared.', backupText: '' });
   },
 
@@ -254,6 +281,7 @@ export const useStore = create<State>((set, get) => ({
   restoreBackup: async (file) => {
     try {
       const incoming = parseBackup(await file.text());
+      await ready;
       const current = [...get().activities];
       const fps = new Set(current.map((a) => a.fingerprint).filter(Boolean) as string[]);
       const ids = new Set(current.map(activityIdentity));
@@ -269,7 +297,7 @@ export const useStore = create<State>((set, get) => ({
         added++;
       }
       const activities = sortByDate(current);
-      const saved = await browserHistory.save(activities);
+      const saved = await storage.save(activities);
       set({
         activities,
         assessmentRequested: get().assessmentRequested + 1,

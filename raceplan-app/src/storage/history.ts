@@ -5,16 +5,16 @@ const DB_NAME = 'raceplan_local_data';
 const STORE = 'activity_history';
 
 export interface SaveOutcome { ok: boolean; indexedSaved: boolean; localSaved: boolean; count: number; message: string }
-export interface LoadOutcome { activities: Activity[]; source: string | null; errors: string[] }
+export interface LoadOutcome { activities: Activity[]; source: string | null; errors: string[]; savedAt: string | null }
 
 /**
  * Persistence boundary for activity history. The browser implementation below uses
  * the same IndexedDB store and localStorage key as prototype 0.9.32, so existing
- * saved history carries over. A SQLite implementation can replace it later without
- * touching any UI code.
+ * saved history carries over. The app reaches it through
+ * `storage/index.ts`, which puts SQLite in front of it.
  */
 export interface HistoryRepository {
-  save(activities: Activity[]): Promise<SaveOutcome>;
+  save(activities: Activity[], savedAt?: string): Promise<SaveOutcome>;
   load(): Promise<LoadOutcome>;
   clear(): Promise<void>;
 }
@@ -64,8 +64,7 @@ async function idbPut(snapshot: { id: string; version: number; savedAt: string; 
 }
 
 export const browserHistory: HistoryRepository = {
-  async save(activities) {
-    const savedAt = new Date().toISOString();
+  async save(activities, savedAt = new Date().toISOString()) {
     const outcomes: string[] = [];
     let localSaved = false;
     let indexedSaved = false;
@@ -110,7 +109,7 @@ export const browserHistory: HistoryRepository = {
     // Prefer the valid snapshot with the most activities, then the newest.
     candidates.sort((a, b) => b.activities.length - a.activities.length || b.savedAt - a.savedAt);
     const best = candidates[0];
-    return { activities: best ? best.activities : [], source: best ? best.source : null, errors };
+    return { activities: best ? best.activities : [], source: best ? best.source : null, errors, savedAt: best ? new Date(best.savedAt).toISOString() : null };
   },
 
   async clear() {

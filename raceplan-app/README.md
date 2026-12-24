@@ -17,12 +17,30 @@ npm run typecheck
 npm run build      # outputs dist/ (deploy to Vercel as a Vite project)
 ```
 
+## Supabase
+Connection only for now: no sign-in or sync, and no screen uses it yet.
+
+1. Copy `.env.example` to `.env.local`.
+2. Fill in the project URL and publishable key (Supabase dashboard, **Connect**).
+3. Add the same two variables in Vercel, then redeploy.
+
+The client is in `src/storage/supabase.ts`. Never use the secret or `service_role` key: anything prefixed `VITE_` is readable by anyone who opens the site.
+
 ## Structure
 - `src/domain/`: pure logic with no UI. `track` (GPX analysis and segmentation), `fit`, `gpx` (GPX/TCX parsing), `activity`, `athlete`, `weather`, `simulation`, `time`.
-- `src/storage/`: `HistoryRepository` interface. `browserHistory` uses IndexedDB and localStorage, with the same keys as 0.9.32, so existing saved history and preferences carry over on the same origin. The SQLite WASM implementation (Phase 2) replaces this module without UI changes.
+- `src/storage/`: see Storage below.
 - `src/state/`: Zustand store plus selectors. The assessment and race simulation are derived values, so they update automatically with no hidden button, timers or DOM observers.
 - `src/components/`: the six screens (Overview, Athlete, Course, Strategy, History, Settings).
 - `src/styles/global.css`: the original CSS copied unchanged, so the look matches 0.9.32.
+
+## Storage
+SQLite WASM in a worker (`src/storage/db/`), stored in OPFS with the `opfs-sahpool` VFS, so no special Vercel headers are needed.
+
+- `storage/index.ts` is what the app uses. Activity history is read from SQLite, and also written to the 0.9.32 IndexedDB/localStorage stores.
+- The first load migrates those stores into SQLite. Later loads pick up anything written while SQLite was unavailable. Nothing legacy is deleted by the migration.
+- A second open tab, or a browser without OPFS, uses IndexedDB. Settings shows which is in use.
+- The schema is in `storage/db/schema.ts` (13 tables). The spec's `raceplan_local_schema_v1.sql` was not available, so it was written from spec section 9.
+- Only activity history, preferences and weather snapshots are stored so far. Profile, race, course, checkpoints and strategy are Phase 3.
 
 ## Behaviour differences from 0.9.32
 - Bug fixes listed in `../CALCULATION_AUDIT.md` section 5.
@@ -34,6 +52,7 @@ npm run build      # outputs dist/ (deploy to Vercel as a Vite project)
 
 ## Not done yet
 - Course map (Leaflet) and elevation chart: waiting for a mockup.
-- SQLite migration, accounts and cloud sync (spec Phases 2, 3 and 7).
+- Phase 3 persistence, full backup and restore, accounts and cloud sync.
+- SQLite not yet tested on Android Chrome or iOS Safari.
 - App icons for installability (a placeholder SVG is used).
-- Not checked in a real browser, on a phone, or against Vercel.
+- Checked in desktop Chrome only; not on a phone or against Vercel.
