@@ -206,7 +206,7 @@ function WeatherCard() {
       </div>
       <details className="weather-history-details" style={{ marginTop: 10 }}>
         <summary>Forecast history and changes</summary>
-        <div className="notice" style={{ marginTop: 10, whiteSpace: 'pre-line' }}>{describeSnapshots(weatherHistory)}</div>
+        <div className="notice" style={{ marginTop: 10, whiteSpace: 'pre-line' }}>{describeSnapshots(weatherHistory.filter((w) => w.date === race.date))}</div>
       </details>
     </Card>
   );

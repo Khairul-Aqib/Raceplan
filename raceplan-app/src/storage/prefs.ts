@@ -17,7 +17,7 @@ export function readJson<T>(key: string, fallback: T): T {
 }
 
 let mirror: ((key: string, value: string) => void) | null = null;
-/** Lets SQLite keep its own copy of every successful write. */
+/** Lets the cloud backup follow every successful write. */
 export function setPrefMirror(fn: (key: string, value: string) => void): void {
   mirror = fn;
 }

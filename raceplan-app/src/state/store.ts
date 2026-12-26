@@ -2,11 +2,14 @@ import { create } from 'zustand';
 import { activityFingerprint, activityIdentity, parseActivity } from '../domain/activity';
 import { parseXmlPoints } from '../domain/gpx';
 import { analyseTrack, buildCourse } from '../domain/track';
-import { buildRouteForecast, forecastUrl, routeSamples, snapshotSummary, type WeatherSnapshot } from '../domain/weather';
+import { buildRouteForecast, forecastUrl, refreshIntervalMs, routeSamples, snapshotSummary, type WeatherSnapshot } from '../domain/weather';
 import type { Activity, Course, Feature, FuelProfile, RaceFormat, RouteForecast, Stop } from '../domain/types';
 import type { Ambition } from '../domain/simulation';
 import { buildBackup, parseBackup } from '../storage/history';
 import { storage } from '../storage';
+import { startAccount, type CloudStatus } from '../storage/account';
+import type { RaceRecord, Workspace } from '../storage/workspace';
+import { computeStrategy } from './selectors';
 import { KEYS, readJson, readString, writeJson, writeString } from '../storage/prefs';
 
 export type PageId = 'overview' | 'athlete' | 'course' | 'strategy' | 'report' | 'settings';
@@ -35,14 +38,19 @@ interface State {
   activities: Activity[];
   importStatus: string;
   storageMode: string;
+  cloudStatus: CloudStatus;
+  accountEmail: string | null;
   profile: Profile;
   fuel: FuelProfile;
   fuelStatus: string;
   ownershipConfirmed: boolean;
   assessmentRequested: number;
 
+  raceId: string;
+  otherRaces: RaceRecord[];
   race: RaceSettings;
   course: Course | null;
+  courseFile: { name: string; gpx: string } | null;
   courseStatus: string;
   stops: Stop[];
   features: Feature[];
@@ -74,6 +82,9 @@ interface State {
   setCoords: (lat: string, lon: string) => void;
 
   init: () => Promise<void>;
+  newRace: () => void;
+  openRace: (id: string) => void;
+  deleteRace: (id: string) => void;
   importFiles: (files: File[]) => Promise<void>;
   clearHistory: () => Promise<void>;
   prepareBackup: () => string | null;
@@ -91,7 +102,7 @@ const sortByDate = (a: Activity[]) => [...a].sort((x, y) => (y.activityDate || '
 let seq = 0;
 const newId = (p: string) => `${p}-${++seq}-${Date.now().toString(36)}`;
 
-/** Saved settings, read at startup and again if SQLite restores any of them. */
+/** Saved settings, read at startup. */
 function readPrefs() {
   const format = readJson<Partial<Record<'raceFormat' | 'loopCount' | 'loopTimeLimit', string>>>(KEYS.raceFormat, {});
   const fuel = readJson<{ name?: string; carbs?: string | number }>(KEYS.fuel, {});
@@ -113,6 +124,32 @@ const saved0 = readPrefs();
 // Writes wait for the initial load, so an early import cannot replace history that has not been read yet.
 let ready: Promise<unknown> = Promise.resolve();
 
+const newRaceId = () => `race-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+const blankRace = (): RaceRecord => ({
+  id: newRaceId(),
+  race: { raceName: '', raceDistance: '', date: '', start: '06:00', cutoff: '', format: 'point', loopCount: '50', loopTimeLimit: '24' },
+  strategy: { ambition: 'complete', targetTime: '', carb: '40', hrBasis: 'auto' },
+  report: { time: '', avgHr: '', maxHr: '', pace: '', highlight: '' },
+  lat: '', lon: '', course: null, courseFile: null, stops: [], features: [], forecast: null,
+});
+const recordOf = (s: State): RaceRecord => ({
+  id: s.raceId, race: s.race, strategy: s.strategy, report: s.report, lat: s.lat, lon: s.lon,
+  course: s.course, courseFile: s.courseFile, stops: s.stops, features: s.features, forecast: s.forecast,
+});
+
+/** Make a race the open one, with status messages that describe it. */
+function show({ id, ...record }: RaceRecord): Partial<State> {
+  const initial = useStore.getInitialState();
+  return {
+    ...record,
+    raceId: id,
+    courseStatus: record.courseFile ? `Showing ${record.courseFile.name} · saved on this device.` : initial.courseStatus,
+    courseMessage: '',
+    weatherStatus: record.forecast ? `Saved forecast for ${record.forecast.date} at ${record.forecast.start}.` : initial.weatherStatus,
+    routeWeatherStatus: record.forecast ? `Saved forecast, checked ${new Date(record.forecast.checkedAt).toLocaleString()}.` : initial.routeWeatherStatus,
+  };
+}
+
 export const useStore = create<State>((set, get) => ({
   page: 'overview',
   overviewTab: 'dashboard',
@@ -122,17 +159,22 @@ export const useStore = create<State>((set, get) => ({
   activities: [],
   importStatus: 'No files processed yet.',
   storageMode: 'unknown',
+  cloudStatus: 'signed out',
+  accountEmail: null,
   profile: { runnerName: 'Trail Runner', age: '', weight: '', weekly: '', longrun: '', experience: 'Intermediate', resthr: '', maxhr: '', lthr: '', gut: 'some' },
   fuel: saved0.fuel,
   fuelStatus: 'Fuel preference is saved on this device.',
   ownershipConfirmed: false,
   assessmentRequested: 0,
 
+  raceId: 'current',
+  otherRaces: [],
   race: {
     raceName: '', raceDistance: '', date: '', start: '06:00', cutoff: '',
     ...saved0.format,
   },
   course: null,
+  courseFile: null,
   courseStatus: 'Upload the GPX for your selected race to begin course analysis.',
   stops: [],
   features: [],
@@ -190,13 +232,28 @@ export const useStore = create<State>((set, get) => ({
   setReport: (patch) => set((s) => ({ report: { ...s.report, ...patch } })),
   setCoords: (lat, lon) => set({ lat, lon }),
 
+  newRace: () => set((s) => ({ ...show(blankRace()), otherRaces: [...s.otherRaces, recordOf(s)] })),
+  openRace: (id) => {
+    set((s) => {
+      const next = s.otherRaces.find((r) => r.id === id);
+      return next ? { ...show(next), otherRaces: [...s.otherRaces.filter((r) => r.id !== id), recordOf(s)] } : {};
+    });
+    refreshIfStale();
+  },
+  deleteRace: (id) =>
+    set((s) => {
+      if (id !== s.raceId) return { otherRaces: s.otherRaces.filter((r) => r.id !== id) };
+      // Deleting the open race opens another, or a blank one when it was the last.
+      const [next = blankRace(), ...rest] = s.otherRaces;
+      return { ...show(next), otherRaces: rest };
+    }),
+
   init: () => {
     const run = async () => {
       const res = await storage.load();
-      if (res.restoredPrefs) {
-        const p = readPrefs();
-        set((s) => ({ theme: p.theme, fuel: p.fuel, training: p.training, race: { ...s.race, ...p.format }, weatherHistory: p.weatherHistory }));
-      }
+      const saved = await storage.loadWorkspace();
+      if (saved) restoreWorkspace(saved);
+      autosave = true;
       if (res.source && res.activities.length) {
         const activities = sortByDate(res.activities);
         set({ activities, storageMode: res.backend, importStatus: `${activities.length} saved activities restored. Source: ${res.source}.`, assessmentRequested: get().assessmentRequested + 1 });
@@ -213,7 +270,19 @@ export const useStore = create<State>((set, get) => ({
       }
     };
     // StrictMode calls init twice; run the two one after the other.
-    ready = ready.then(run, run);
+    ready = ready.then(run, run).then(() => {
+      refreshIfStale();
+      void startAccount({
+        onState: (accountEmail, cloudStatus) => set({ accountEmail, cloudStatus }),
+        flush: () => flushWorkspace(),
+        reload: () => {
+          autosave = false; // what is on screen is now out of date
+          if (timer) clearTimeout(timer);
+          timer = null;
+          window.location.reload();
+        },
+      });
+    });
     return ready as Promise<void>;
   },
 
@@ -254,6 +323,7 @@ export const useStore = create<State>((set, get) => ({
     parts.push(saved.ok ? 'History storage verified: ' + saved.message + '. Keep a backup as an extra safeguard.' : 'Persistent storage could not be verified. Keep a backup copy before closing this page. ' + saved.message);
     set({
       activities,
+      ...(added ? { ownershipConfirmed: false } : {}),
       importStatus: parts.join(' '),
       storageMode: saved.backend,
       assessmentRequested: get().assessmentRequested + 1,
@@ -264,7 +334,7 @@ export const useStore = create<State>((set, get) => ({
   clearHistory: async () => {
     await ready;
     await storage.clear();
-    set({ activities: [], importStatus: 'Activity history cleared.', backupText: '' });
+    set({ activities: [], ownershipConfirmed: false, importStatus: 'Activity history cleared.', backupText: '' });
   },
 
   prepareBackup: () => {
@@ -300,6 +370,7 @@ export const useStore = create<State>((set, get) => ({
       const saved = await storage.save(activities);
       set({
         activities,
+        ...(added ? { ownershipConfirmed: false } : {}),
         assessmentRequested: get().assessmentRequested + 1,
         importStatus: `Backup restored. ${added} activities added, ${skipped} duplicates skipped. Total history: ${activities.length}.` + (saved.ok ? ' Storage verified: ' + saved.message + '.' : ' Persistent browser storage could not be verified. Keep your backup copy. ' + saved.message),
       });
@@ -311,11 +382,13 @@ export const useStore = create<State>((set, get) => ({
 
   loadCourse: async (file) => {
     try {
-      const pts = parseXmlPoints(await file.text(), 'gpx');
+      const gpx = await file.text();
+      const pts = parseXmlPoints(gpx, 'gpx');
       const course = buildCourse(analyseTrack(pts));
       const mid = pts[Math.floor(pts.length / 2)];
       set((s) => ({
         course,
+        courseFile: { name: file.name, gpx },
         forecast: null,
         courseStatus: `Loaded ${file.name} · ${pts.length.toLocaleString()} points · smoothed elevation estimate.`,
         race: { ...s.race, raceDistance: course.distance.toFixed(2) },
@@ -350,7 +423,7 @@ export const useStore = create<State>((set, get) => ({
   removeFeature: (id) => set((s) => ({ features: s.features.filter((f) => f.id !== id), courseStatus: 'Course feature removed. Review the course details and regenerate the race strategy.' })),
 
   refreshForecast: async () => {
-    const { race, course } = get();
+    const { race, course, raceId } = get();
     try {
       if (!race.date) throw new Error('Choose the race date first.');
       if (!course) throw new Error('Upload the GPX before checking route-wide weather.');
@@ -359,6 +432,7 @@ export const useStore = create<State>((set, get) => ({
       const res = await fetch(forecastUrl(samples), { method: 'GET', mode: 'cors', cache: 'no-store' });
       if (!res.ok) throw new Error('Weather service returned HTTP ' + res.status + '.');
       const forecast = buildRouteForecast(await res.json(), samples, race.date, race.start || '06:00');
+      if (get().raceId !== raceId) return; // switched race while waiting
       const snap: WeatherSnapshot = { checkedAt: forecast.checkedAt, date: forecast.date, start: forecast.start, source: forecast.source, points: snapshotSummary(forecast) };
       const weatherHistory = [...get().weatherHistory, snap].slice(-10);
       writeJson(KEYS.weather, weatherHistory);
@@ -368,8 +442,99 @@ export const useStore = create<State>((set, get) => ({
         routeWeatherStatus: 'Forecast ready · 5 route points sampled. Detailed conditions are used in the simulation.',
       });
     } catch (err) {
+      if (get().raceId !== raceId) return;
       const msg = err instanceof Error ? err.message : String(err);
-      set({ forecast: null, routeWeatherStatus: 'Route-wide forecast unavailable: ' + msg, weatherStatus: 'Weather forecast unavailable. ' + msg });
+      // Offline or a service error: keep a forecast already held for this date and start.
+      const kept = get().forecast;
+      if (kept && kept.date === get().race.date && kept.start === (get().race.start || '06:00')) {
+        set({ routeWeatherStatus: `Could not refresh: ${msg} Showing the forecast checked ${new Date(kept.checkedAt).toLocaleString()}.`, weatherStatus: 'Weather forecast not refreshed. ' + msg });
+      } else set({ forecast: null, routeWeatherStatus: 'Route-wide forecast unavailable: ' + msg, weatherStatus: 'Weather forecast unavailable. ' + msg });
     }
   },
 }));
+
+// ---- Saving and restoring the athlete's setup ----
+
+let autosave = false; // off until the saved copy has been read, so defaults never overwrite it
+let timer: ReturnType<typeof setTimeout> | null = null;
+let writing: Promise<void> = Promise.resolve();
+
+const SAVED_KEYS = ['profile', 'race', 'strategy', 'report', 'ownershipConfirmed', 'lat', 'lon', 'course', 'courseFile', 'stops', 'features', 'forecast', 'activities', 'fuel', 'raceId', 'otherRaces'] as const;
+
+/** Apply a saved setup, leaving alone anything edited while it was loading. */
+function restoreWorkspace(w: Workspace): void {
+  const initial = useStore.getInitialState();
+  const now = useStore.getState();
+  const fields = <T extends object>(current: T, start: T, saved: T | undefined): T => {
+    const out = { ...current };
+    for (const key of Object.keys(saved ?? {}) as (keyof T)[]) if (current[key] === start[key]) out[key] = saved![key];
+    return out;
+  };
+  const keep = <K extends 'course' | 'courseFile' | 'stops' | 'features' | 'forecast' | 'ownershipConfirmed' | 'lat' | 'lon' | 'raceId' | 'otherRaces'>(key: K): State[K] =>
+    now[key] === initial[key] && w[key] !== undefined ? (w[key] as unknown as State[K]) : now[key];
+  const course = keep('course');
+  const courseFile = keep('courseFile');
+  const forecast = keep('forecast');
+  useStore.setState({
+    raceId: keep('raceId'),
+    otherRaces: keep('otherRaces'),
+    profile: fields(now.profile, initial.profile, w.profile),
+    race: fields(now.race, initial.race, w.race),
+    strategy: fields(now.strategy, initial.strategy, w.strategy),
+    report: fields(now.report, initial.report, w.report),
+    ownershipConfirmed: keep('ownershipConfirmed'),
+    lat: keep('lat'),
+    lon: keep('lon'),
+    stops: keep('stops'),
+    features: keep('features'),
+    course,
+    courseFile,
+    forecast,
+    ...(course && courseFile ? { courseStatus: `Restored ${courseFile.name} · saved on this device.` } : {}),
+    ...(forecast ? { weatherStatus: `Saved forecast for ${forecast.date} at ${forecast.start}.`, routeWeatherStatus: `Saved forecast restored, checked ${new Date(forecast.checkedAt).toLocaleString()}. Conditions may have changed.` } : {}),
+  });
+}
+
+function refreshIfStale(): void {
+  const { forecast, race, refreshForecast } = useStore.getState();
+  if (!forecast || !navigator.onLine) return;
+  const interval = refreshIntervalMs(race.date, race.start);
+  if (interval && Date.now() - Date.parse(forecast.checkedAt) > interval) void refreshForecast();
+}
+
+/** Write any pending change now. */
+export function flushWorkspace(): Promise<void> {
+  if (!timer) return writing;
+  clearTimeout(timer);
+  timer = null;
+  const s = useStore.getState();
+  const strategy = computeStrategy(s);
+  const workspace: Workspace = {
+    savedAt: new Date().toISOString(),
+    profile: s.profile, race: s.race, strategy: s.strategy, report: s.report,
+    ownershipConfirmed: s.ownershipConfirmed, lat: s.lat, lon: s.lon,
+    course: s.course, courseFile: s.courseFile, stops: s.stops, features: s.features, forecast: s.forecast,
+    raceId: s.raceId, otherRaces: s.otherRaces,
+    result: strategy.kind === 'ready' ? strategy.result : null,
+  };
+  writing = writing.then(() =>
+    storage.saveWorkspace(workspace).catch((e) => {
+      // Never leave the user thinking unsaved work is safe.
+      const why = 'Latest changes are NOT saved: ' + (e instanceof Error ? e.message : String(e));
+      useStore.setState({ storageMode: why, courseStatus: why });
+    }),
+  );
+  return writing;
+}
+
+useStore.subscribe((state, previous) => {
+  if (!autosave || SAVED_KEYS.every((k) => state[k] === previous[k])) return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => void flushWorkspace(), 300);
+});
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => void flushWorkspace());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushWorkspace();
+  });
+}

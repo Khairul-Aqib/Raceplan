@@ -11,7 +11,7 @@ export interface LoadOutcome { activities: Activity[]; source: string | null; er
  * Persistence boundary for activity history. The browser implementation below uses
  * the same IndexedDB store and localStorage key as prototype 0.9.32, so existing
  * saved history carries over. The app reaches it through
- * `storage/index.ts`, which puts SQLite in front of it.
+ * `storage/index.ts`, which adds the cloud backup.
  */
 export interface HistoryRepository {
   save(activities: Activity[], savedAt?: string): Promise<SaveOutcome>;
@@ -19,7 +19,7 @@ export interface HistoryRepository {
   clear(): Promise<void>;
 }
 
-function openDb(): Promise<IDBDatabase> {
+export function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
     const req = indexedDB.open(DB_NAME, 1);

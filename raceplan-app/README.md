@@ -17,15 +17,6 @@ npm run typecheck
 npm run build      # outputs dist/ (deploy to Vercel as a Vite project)
 ```
 
-## Supabase
-Connection only for now: no sign-in or sync, and no screen uses it yet.
-
-1. Copy `.env.example` to `.env.local`.
-2. Fill in the project URL and publishable key (Supabase dashboard, **Connect**).
-3. Add the same two variables in Vercel, then redeploy.
-
-The client is in `src/storage/supabase.ts`. Never use the secret or `service_role` key: anything prefixed `VITE_` is readable by anyone who opens the site.
-
 ## Structure
 - `src/domain/`: pure logic with no UI. `track` (GPX analysis and segmentation), `fit`, `gpx` (GPX/TCX parsing), `activity`, `athlete`, `weather`, `simulation`, `time`.
 - `src/storage/`: see Storage below.
@@ -34,13 +25,18 @@ The client is in `src/storage/supabase.ts`. Never use the secret or `service_rol
 - `src/styles/global.css`: the original CSS copied unchanged, so the look matches 0.9.32.
 
 ## Storage
-SQLite WASM in a worker (`src/storage/db/`), stored in OPFS with the `opfs-sahpool` VFS, so no special Vercel headers are needed.
+- The device copy (IndexedDB and localStorage) is what the app reads and writes, so it works offline.
+- With an account (email and password, optional, in Settings), history, settings and races are synced to Firestore. Data is gzipped and split into parts (`storage/cloud.ts`). Signed out, nothing is sent.
+- Signing in merges the device's data with the account's (`storage/sync.ts`, `merge.ts`). Changes from another device arrive on the next load.
+- Profile, race, course (with the uploaded GPX), checkpoints, course features, forecast and strategy are saved shortly after each change (`storage/workspace.ts`).
+- Several races can be saved; the bar under the navigation switches between them. Each has its own course, checkpoints, plan and report. Athlete profile, activities and fuel are shared.
+- Importing new activities clears the athlete-ownership confirmation.
 
-- `storage/index.ts` is what the app uses. Activity history is read from SQLite, and also written to the 0.9.32 IndexedDB/localStorage stores.
-- The first load migrates those stores into SQLite. Later loads pick up anything written while SQLite was unavailable. Nothing legacy is deleted by the migration.
-- A second open tab, or a browser without OPFS, uses IndexedDB. Settings shows which is in use.
-- The schema is in `storage/db/schema.ts` (13 tables). The spec's `raceplan_local_schema_v1.sql` was not available, so it was written from spec section 9.
-- Only activity history, preferences and weather snapshots are stored so far. Profile, race, course, checkpoints and strategy are Phase 3.
+## Firebase setup
+1. In the Firebase console, create a project (Spark plan) and add a Web app.
+2. Authentication > Sign-in method: enable **Email/Password**.
+3. Firestore Database: create it, then paste `firestore.rules` into the Rules tab and publish.
+4. Copy `.env.example` to `.env.local`, fill it in, and add the same variables in Vercel.
 
 ## Behaviour differences from 0.9.32
 - Bug fixes listed in `../CALCULATION_AUDIT.md` section 5.
@@ -52,7 +48,7 @@ SQLite WASM in a worker (`src/storage/db/`), stored in OPFS with the `opfs-sahpo
 
 ## Not done yet
 - Course map (Leaflet) and elevation chart: waiting for a mockup.
-- Phase 3 persistence, full backup and restore, accounts and cloud sync.
-- SQLite not yet tested on Android Chrome or iOS Safari.
+- Full backup and restore (the history backup does not include the race or course), live sync between open devices, account deletion.
+- Firebase not yet tested against a real project.
 - App icons for installability (a placeholder SVG is used).
 - Checked in desktop Chrome only; not on a phone or against Vercel.

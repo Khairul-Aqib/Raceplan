@@ -1,8 +1,9 @@
+import { Account } from './Account';
 import { useStore } from '../state/store';
 import { Card, Eyebrow, Notice } from './ui';
 
 export function Settings() {
-  const { theme, setTheme, themeStatus, training, setTraining, trainingStatus, setPage, storageMode } = useStore();
+  const { theme, setTheme, themeStatus, training, setTraining, trainingStatus, setPage, storageMode, accountEmail } = useStore();
   const idb = typeof indexedDB !== 'undefined';
   return (
     <section className="page active">
@@ -15,6 +16,7 @@ export function Settings() {
         <button className="btn secondary small" type="button" onClick={() => setPage('overview')}>BACK TO OVERVIEW</button>
       </div>
 
+      <Account />
       <Card className="theme-settings-card">
         <Eyebrow>APPEARANCE</Eyebrow>
         <h2>Choose your RACEPLAN theme</h2>
@@ -76,7 +78,7 @@ export function Settings() {
         <Eyebrow>DATA &amp; PRIVACY</Eyebrow>
         <h2>Your training data</h2>
         <p className="muted">
-          This prototype stores activity history and fuel preferences locally in your browser on this device. Account sync and cloud backup are not active.
+          This prototype stores activity history and fuel preferences locally in your browser on this device. {accountEmail ? 'A copy is also kept in your cloud account.' : 'Nothing is sent to the cloud unless you sign in.'}
         </p>
         <div className="hint">
           {idb ? 'IndexedDB is available. Activity history is stored locally on this device.' : 'IndexedDB is unavailable. Export backups regularly and avoid clearing browser data.'} Last storage

@@ -122,3 +122,15 @@ body{background:var(--rp-bg);color:var(--rp-text);--bg:var(--rp-bg);--panel:var(
 @media(max-width:420px){.fuel-summary{grid-template-columns:1fr 1fr}.fuel-summary>div:last-child{grid-column:span 2}.fuel-reminder-main{align-items:flex-start;flex-direction:column;gap:3px}}
 .segment-fuel-cue{display:block;margin-top:7px;padding:7px 9px;border-left:3px solid var(--lime);border-radius:6px;background:rgba(200,255,66,.08);color:var(--text);font-weight:700}
 .segment-fuel-cue b{color:var(--lime);letter-spacing:.04em}
+
+/* Race switcher */
+.race-bar{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;text-align:left}
+.race-shade{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50}
+.race-sheet.card{position:fixed;left:0;right:0;bottom:0;max-width:560px;max-height:82vh;overflow-y:auto;margin:0 auto;z-index:51;border-radius:18px 18px 0 0}
+.race-row{display:flex;align-items:center;gap:10px;padding:12px;margin-top:8px;border:1px solid var(--rp-line);border-radius:12px}
+.race-row.current{border:2px solid var(--rp-accent)}
+.race-row-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.race-row .btn{width:auto;padding:8px 12px}
+.race-more{background:none;border:0;color:inherit;font-size:18px;padding:4px 8px}
+.race-delete{width:100%;margin-top:6px}
+.race-new{width:100%;margin-top:12px}

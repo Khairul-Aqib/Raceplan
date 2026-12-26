@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
-import { useStore } from './state/store';
+import { flushWorkspace, useStore } from './state/store';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const FIX = join(__dirname, 'domain', '__fixtures__');
@@ -73,6 +73,80 @@ describe('RACEPLAN app smoke test', () => {
     await act(async () => useStore.getState().setTheme('field'));
     expect(document.body.getAttribute('data-theme')).toBe('field');
     expect(localStorage.getItem('raceplan_theme')).toBe('field');
+  });
+});
+
+describe('saved setup', () => {
+  it.skipIf(!HAS)('restores profile, race, course, checkpoints and strategy after a reload', async () => {
+    const s = () => useStore.getState();
+    await act(async () => s().loadCourse(fileOf('LAGONG30_course.gpx')));
+    await act(async () => {
+      s().setProfile({ runnerName: 'Saved Runner', weight: '64' });
+      s().setRace({ raceName: 'Saved Race', date: '2026-12-25', start: '05:30', cutoff: '18:00' });
+      s().setStrategy({ carb: '55' });
+      s().addStop({ km: 10, type: 'Water / aid station', minutes: 5, source: 'x', notes: '' });
+      s().addFeature({ km: 3, type: 'Climb', description: 'first climb', source: 'x' });
+    });
+    const course = s().course;
+    await act(async () => flushWorkspace());
+
+    await act(async () => useStore.setState(useStore.getInitialState(), true));
+    expect(s().course).toBeNull();
+    await act(async () => s().init());
+
+    expect(s().profile.runnerName).toBe('Saved Runner');
+    expect(s().race).toMatchObject({ raceName: 'Saved Race', start: '05:30', cutoff: '18:00' });
+    expect(s().strategy.carb).toBe('55');
+    expect(s().stops.map((x) => x.km)).toEqual([10]);
+    expect(s().features.map((x) => x.description)).toEqual(['first climb']);
+    expect(s().course!.segments).toEqual(course!.segments);
+    expect(s().courseFile!.name).toBe('LAGONG30_course.gpx');
+    await go('strategy');
+    expect(host.textContent).toContain('ESTIMATED ELAPSED TIME');
+  });
+});
+
+describe('more than one race', () => {
+  const s = () => useStore.getState();
+  const names = () => [s().race.raceName, ...s().otherRaces.map((r) => r.race.raceName)].sort();
+
+  it('keeps each race separate, restores them all and deletes one', async () => {
+    await act(async () => {
+      s().setRace({ raceName: 'First', date: '2027-01-17' });
+      s().addStop({ km: 5, type: 'Water', minutes: 2, source: 'x', notes: '' });
+      s().setProfile({ weight: '64' });
+    });
+    const first = s().raceId;
+    await act(async () => s().newRace());
+    expect(s().race.raceName).toBe('');
+    expect(s().stops).toEqual([]);
+    expect(s().profile.weight).toBe('64');
+    await act(async () => s().setRace({ raceName: 'Second', cutoff: '12:00' }));
+    await act(async () => s().openRace(first));
+    expect(s().race).toMatchObject({ raceName: 'First', cutoff: '' });
+    expect(s().stops.length).toBe(1);
+
+    await act(async () => flushWorkspace());
+    await act(async () => useStore.setState(useStore.getInitialState(), true));
+    await act(async () => s().init());
+    expect(s().raceId).toBe(first);
+    expect(names()).toEqual(['First', 'Second']);
+
+    await act(async () => s().deleteRace(first));
+    expect(names()).toEqual(['Second']);
+    await act(async () => s().deleteRace(s().raceId));
+    expect(names()).toEqual(['']);
+  });
+
+  it('switches race from the bar on any screen', async () => {
+    await act(async () => { s().setRace({ raceName: 'First' }); s().newRace(); s().setRace({ raceName: 'Second' }); });
+    await go('athlete');
+    const click = async (sel: string) => act(async () => host.querySelector<HTMLButtonElement>(sel)!.click());
+    await click('.race-bar');
+    expect(host.querySelectorAll('.race-row').length).toBe(2);
+    await click('.race-row .btn');
+    expect(s().race.raceName).toBe('First');
+    expect(host.querySelector('.race-sheet')).toBeNull();
   });
 });
 

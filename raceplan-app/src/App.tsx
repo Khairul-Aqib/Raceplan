@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { useStore, type PageId } from './state/store';
 import { Overview } from './components/Overview';
 import { Athlete } from './components/Athlete';
@@ -6,6 +6,7 @@ import { Course } from './components/Course';
 import { Strategy } from './components/Strategy';
 import { History } from './components/History';
 import { Settings } from './components/Settings';
+import { RaceSwitcher } from './components/RaceSwitcher';
 
 const NAV: { id: PageId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -16,7 +17,7 @@ const NAV: { id: PageId; label: string }[] = [
 ];
 
 export function App() {
-  const { page, setPage, theme, init } = useStore();
+  const { page, setPage, theme, init, raceId } = useStore();
 
   useEffect(() => {
     void init();
@@ -50,12 +51,16 @@ export function App() {
             </button>
           ))}
         </nav>
-        {page === 'overview' && <Overview />}
-        {page === 'athlete' && <Athlete />}
-        {page === 'course' && <Course />}
-        {page === 'strategy' && <Strategy />}
-        {page === 'report' && <History />}
-        {page === 'settings' && <Settings />}
+        <RaceSwitcher />
+        {/* Keyed by race, so half-typed forms and chosen files do not carry across races. */}
+        <Fragment key={raceId}>
+          {page === 'overview' && <Overview />}
+          {page === 'athlete' && <Athlete />}
+          {page === 'course' && <Course />}
+          {page === 'strategy' && <Strategy />}
+          {page === 'report' && <History />}
+          {page === 'settings' && <Settings />}
+        </Fragment>
         <div className="footer">RACEPLAN prototype · No account or live wearable connection · Mock data is labelled</div>
       </div>
       <footer className="app-footer no-print" aria-label="RACEPLAN version information">
