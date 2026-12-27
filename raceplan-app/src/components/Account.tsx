@@ -1,49 +1,44 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useStore } from '../state/store';
-import { accountsAvailable, authAction } from '../storage/account';
 import { TextField } from './ui';
+import { authAction, deleteAccount } from '../storage/account';
 
 export function Account() {
   const { accountEmail, cloudStatus } = useStore();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [note, setNote] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!accountsAvailable) return null;
+  const [problem, setProblem] = useState('');
+  if (!accountEmail) return null;
 
-  const run = async (action: Parameters<typeof authAction>[0], done = '') => {
-    if (action === 'reset' && !email.trim()) return setNote('Enter your email first.');
+  const cancel = () => { setConfirming(false); setPassword(''); setProblem(''); };
+  const remove = async (e: FormEvent) => {
+    e.preventDefault();
     setBusy(true);
-    setNote('');
-    const error = await authAction(action, email, password);
+    setProblem((await deleteAccount(password)) ?? '');
     setBusy(false);
-    setNote(error ?? done);
-    if (!error) setPassword('');
   };
 
   return (
     <div className="card" style={{ marginBottom: 16 }}>
       <div className="eyebrow">ACCOUNT</div>
-      {accountEmail ? (
-        <>
-          <h2>Signed in</h2>
-          <p className="muted" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{accountEmail} · cloud backup: {cloudStatus}.</p>
-          <button className="btn secondary" type="button" style={{ width: '100%' }} disabled={busy} onClick={() => void run('signOut', 'Signed out. Your data stays on this device.')}>SIGN OUT</button>
-        </>
-      ) : (
-        <form onSubmit={(e) => { e.preventDefault(); void run('signIn'); }}>
-          <h2>Back up your data</h2>
-          <p className="muted" style={{ fontSize: 13 }}>Optional. Sign in to keep a copy in the cloud and get it back on another phone.</p>
-          <TextField id="account-email" label="Email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <TextField id="account-password" label="Password" type="password" autoComplete="current-password" placeholder="At least 6 characters" value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button className="btn" type="submit" style={{ width: '100%', marginTop: 14 }} disabled={busy}>SIGN IN</button>
-          <button className="btn secondary" type="button" style={{ width: '100%', marginTop: 8 }} disabled={busy} onClick={() => void run('signUp')}>CREATE ACCOUNT</button>
-          <div style={{ textAlign: 'center', marginTop: 12 }}>
-            <button type="button" style={{ background: 'none', border: 0, color: 'inherit', textDecoration: 'underline', fontSize: 13 }} disabled={busy} onClick={() => void run('reset', 'If that email has an account, a reset link is on its way.')}>Forgot password?</button>
-          </div>
-        </form>
-      )}
+      <h2>Signed in</h2>
+      <p className="muted" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{accountEmail} · cloud backup: {cloudStatus}.</p>
+      <button className="btn secondary" type="button" style={{ width: '100%' }} onClick={() => void authAction('signOut').then((error) => setNote(error ?? ''))}>SIGN OUT</button>
       {note && <div className="hint" role="status" style={{ marginTop: 10 }}>{note}</div>}
+      {confirming ? (
+        <form className="delete-confirm" onSubmit={(e) => void remove(e)}>
+          <h3>Delete your account?</h3>
+          <p className="muted">This removes your account, the cloud backup and the data on this phone: races, activities and profile. It cannot be undone.</p>
+          <TextField id="deletePassword" label="Enter your password to confirm" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
+          {problem && <div className="notice" role="alert" style={{ marginBottom: 12 }}>{problem}</div>}
+          <button className="btn danger" type="submit" disabled={busy || !password}>{busy ? 'DELETING…' : 'DELETE EVERYTHING'}</button>
+          <button className="btn secondary" type="button" disabled={busy} onClick={cancel}>CANCEL</button>
+        </form>
+      ) : (
+        <button className="delete-link" type="button" onClick={() => setConfirming(true)}>Delete account</button>
+      )}
     </div>
   );
 }

@@ -134,3 +134,74 @@ body{background:var(--rp-bg);color:var(--rp-text);--bg:var(--rp-bg);--panel:var(
 .race-more{background:none;border:0;color:inherit;font-size:18px;padding:4px 8px}
 .race-delete{width:100%;margin-top:6px}
 .race-new{width:100%;margin-top:12px}
+
+/* Show-password button */
+.password-box{position:relative}
+.password-box input{width:100%;padding-right:52px}
+.password-box button{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:flex;align-items:center;justify-content:center;padding:0;background:none;border:0;color:var(--rp-muted)}
+
+/* Space between panels. The page set a gap before, but a block element ignores it. */
+.page.active{display:flex;flex-direction:column;gap:16px}
+
+/* Upload boxes follow the theme, so their text stays readable. */
+.upload{background:var(--rp-panel2);border-color:var(--rp-line)}
+
+/* The time summary is a dark panel in both themes, so it needs its own light text. */
+.race-time-summary{color:#f3f7fb;--muted:#a9bac8;--lime:#c8ff42}
+
+/* Segment advice was styled for a dark background only. */
+body:not([data-theme="field"]) .execution-guidance{background:var(--rp-accent-soft);border-color:var(--rp-line)}
+body:not([data-theme="field"]) .execution-action,body:not([data-theme="field"]) .execution-mini b,body:not([data-theme="field"]) .segment-fuel-cue b{color:#8f3f1c}
+body:not([data-theme="field"]) .execution-guidance small,body:not([data-theme="field"]) .execution-mini small,body:not([data-theme="field"]) .segment-fuel-cue{color:var(--rp-text)}
+body:not([data-theme="field"]) .execution-mini,body:not([data-theme="field"]) .segment-fuel-cue{background:var(--rp-accent-soft);border-left-color:var(--rp-accent)}
+
+/* Course map and elevation chart */
+.map-box{height:320px;border:1px solid var(--rp-line);border-radius:13px;position:relative;z-index:0;isolation:isolate;background:var(--rp-panel2);margin-bottom:6px}
+.map-pin{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#242820;color:#fff;border:2px solid #fff;border-radius:20px;padding:1px 6px;font-size:10px;font-weight:800;line-height:1.5}
+.map-pin.ends{background:#596b43}
+.chart-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:16px 0 6px;font-size:13px}
+.chart-readout{font-size:12px;font-weight:800;min-height:18px;font-variant-numeric:tabular-nums}
+.elevation{display:block;width:100%;height:auto;touch-action:pan-y;cursor:crosshair;margin-bottom:6px}
+.elevation text{fill:var(--rp-muted);font-size:13px}
+.elevation .mark-label{fill:var(--rp-text);font-weight:800}
+.elevation .grid{stroke:var(--rp-line);stroke-width:1}
+.elevation .area{fill:var(--rp-accent);opacity:.12}
+.elevation .profile{fill:none;stroke:var(--rp-accent);stroke-width:2;stroke-linejoin:round}
+.elevation .mark{stroke:var(--rp-muted);stroke-width:1;stroke-dasharray:4 4}
+.elevation .cursor{stroke:var(--rp-text);stroke-width:1}
+.elevation .dot{fill:var(--rp-accent);stroke:var(--rp-panel);stroke-width:2}
+
+/* Race-day sheet */
+.btn:disabled{opacity:.5}
+body.sheet-open{overflow:hidden}
+.sheet-overlay{position:fixed;inset:0;z-index:100;overflow-y:auto;background:var(--rp-bg);padding:14px 12px 40px}
+.sheet-inner{max-width:520px;margin:0 auto}
+.sheet-actions{display:flex;justify-content:space-between;margin-bottom:10px}
+.sheet-overlay .card h2{font-size:22px;margin:2px 0}
+.sheet-summary{font-size:13px;margin-bottom:12px}
+.sheet-point{border-top:2px solid var(--rp-line);padding:14px 0}
+.sheet-line{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.sheet-line b{font-size:19px}
+.sheet-line small{font-size:13px;font-weight:700}
+.sheet-eta{font-size:30px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sheet-cutoff{text-align:right;font-size:13px}
+.sheet-cutoff.over{font-weight:900;color:#a8322d}
+body[data-theme="field"] .sheet-cutoff.over{color:#ff8a80}
+.sheet-action{font-size:14px;font-weight:700;margin-top:6px}
+
+/* Delete account */
+.delete-link{display:block;margin:14px auto 0;background:none;border:0;padding:4px;color:#a8322d;text-decoration:underline;font-size:13px}
+body[data-theme="field"] .delete-link{color:#ff8a80}
+.delete-confirm{border-top:1px solid var(--rp-line);margin-top:16px;padding-top:16px}
+.delete-confirm p{font-size:13px}
+.delete-confirm .btn{width:100%;margin-top:8px}
+.btn.danger{background:#a8322d;color:#fff}
+
+/* Printing: the sheet alone, in black on white */
+@media print{
+  body.sheet-open{overflow:visible;background:#fff;--rp-bg:#fff;--rp-panel:#fff;--rp-text:#111;--rp-muted:#444;--rp-line:#999;--rp-accent:#111}
+  body.sheet-open #root,body.sheet-open .app-footer{display:none!important}
+  body.sheet-open .sheet-overlay{position:static;overflow:visible;padding:0;color:#111}
+  .sheet-overlay .card{border:0;box-shadow:none;padding:0}
+  .sheet-point{break-inside:avoid;padding:9px 0}
+}

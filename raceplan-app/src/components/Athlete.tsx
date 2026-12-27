@@ -295,7 +295,7 @@ export function Athlete() {
         <div className="upload">
           <b style={{ display: 'block', marginBottom: 6 }}>Manual activity upload</b>
           <input ref={picker} type="file" accept=".gpx,.tcx,.fit,application/octet-stream,application/xml,text/xml" multiple onChange={(e) => setSelected(e.target.files?.length ?? 0)} />
-          <div className="hint">Select up to 10 GPX, TCX or FIT files. FIT activities without GPS are imported for timestamp and heart-rate analysis, but do not contribute to running-distance metrics. Files are processed locally in this browser and are not sent to a server.</div>
+          <div className="hint">Select up to 10 GPX, TCX or FIT files. FIT activities without GPS are imported for timestamp and heart-rate analysis, but do not contribute to running-distance metrics. Files are read in this browser and are not uploaded. The activity data read from them, including heart rate, is backed up to your account.</div>
         </div>
         <div className="btnline" style={{ marginTop: 10 }}>
           <button className="btn secondary" type="button" disabled={busy} onClick={doImport}>{busy ? 'IMPORTING...' : 'IMPORT SELECTED ACTIVITIES'}</button>

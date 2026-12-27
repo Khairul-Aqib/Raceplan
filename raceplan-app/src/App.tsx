@@ -7,6 +7,8 @@ import { Strategy } from './components/Strategy';
 import { History } from './components/History';
 import { Settings } from './components/Settings';
 import { RaceSwitcher } from './components/RaceSwitcher';
+import { SignIn } from './components/SignIn';
+import { accountsAvailable } from './storage/account';
 
 const NAV: { id: PageId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -17,7 +19,7 @@ const NAV: { id: PageId; label: string }[] = [
 ];
 
 export function App() {
-  const { page, setPage, theme, init, raceId } = useStore();
+  const { page, setPage, theme, init, raceId, signedIn } = useStore();
 
   useEffect(() => {
     void init();
@@ -25,6 +27,8 @@ export function App() {
   useEffect(() => {
     document.body.setAttribute('data-theme', theme);
   }, [theme]);
+
+  if (accountsAvailable && !signedIn) return <SignIn checking={signedIn === null} />;
 
   return (
     <>
@@ -61,7 +65,7 @@ export function App() {
           {page === 'report' && <History />}
           {page === 'settings' && <Settings />}
         </Fragment>
-        <div className="footer">RACEPLAN prototype · No account or live wearable connection · Mock data is labelled</div>
+        <div className="footer">RACEPLAN prototype · No live wearable connection · Mock data is labelled</div>
       </div>
       <footer className="app-footer no-print" aria-label="RACEPLAN version information">
         <div className="footer-brand">RACEPLAN</div>

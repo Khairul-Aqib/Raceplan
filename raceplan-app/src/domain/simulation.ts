@@ -40,7 +40,7 @@ export interface CheckpointRecord {
 }
 
 export interface SegmentStop {
-  id: string; km: number; type: string; minutes: number; source: string; notes: string;
+  id: string; km: number; type: string; minutes: number; source: string; notes: string; cutoff?: string;
   recoveryPct: number; beforeFatiguePct: number; afterFatiguePct: number;
   elapsedAtArrival: number; elapsedAfterStop: number;
 }

@@ -26,7 +26,7 @@ npm run build      # outputs dist/ (deploy to Vercel as a Vite project)
 
 ## Storage
 - The device copy (IndexedDB and localStorage) is what the app reads and writes, so it works offline.
-- With an account (email and password, optional, in Settings), history, settings and races are synced to Firestore. Data is gzipped and split into parts (`storage/cloud.ts`). Signed out, nothing is sent.
+- Once Firebase is configured, an email and password account is required to open the app (no email verification yet). It works offline after sign-in, and history, settings and races are synced to Firestore. Data is gzipped and split into parts (`storage/cloud.ts`).
 - Signing in merges the device's data with the account's (`storage/sync.ts`, `merge.ts`). Changes from another device arrive on the next load.
 - Profile, race, course (with the uploaded GPX), checkpoints, course features, forecast and strategy are saved shortly after each change (`storage/workspace.ts`).
 - Several races can be saved; the bar under the navigation switches between them. Each has its own course, checkpoints, plan and report. Athlete profile, activities and fuel are shared.
@@ -38,6 +38,11 @@ npm run build      # outputs dist/ (deploy to Vercel as a Vite project)
 3. Firestore Database: create it, then paste `firestore.rules` into the Rules tab and publish.
 4. Copy `.env.example` to `.env.local`, fill it in, and add the same variables in Vercel.
 
+## Course map, race-day sheet, account deletion
+- The Course page shows the route on an OpenStreetMap background (Leaflet) with an elevation chart. The background needs internet. OpenStreetMap's free tile server suits light use only, so a widely used app needs a paid tile provider.
+- Race Strategy opens a printable race-day sheet. Checkpoint cutoffs are optional and shown for point-to-point races.
+- Settings can delete the account, its cloud backup and the data on the device (password required). Another signed-in device keeps its own local copy.
+
 ## Behaviour differences from 0.9.32
 - Bug fixes listed in `../CALCULATION_AUDIT.md` section 5.
 - The race strategy generates automatically; there is no generate button.
@@ -47,8 +52,7 @@ npm run build      # outputs dist/ (deploy to Vercel as a Vite project)
 - The report card uses the entered race name and course distance instead of the hard-coded LAGONG30 text.
 
 ## Not done yet
-- Course map (Leaflet) and elevation chart: waiting for a mockup.
-- Full backup and restore (the history backup does not include the race or course), live sync between open devices, account deletion.
-- Firebase not yet tested against a real project.
+- Full backup and restore (the history backup does not include the race or course), live sync between open devices.
+- Forgot password is not tested.
 - App icons for installability (a placeholder SVG is used).
 - Checked in desktop Chrome only; not on a phone or against Vercel.

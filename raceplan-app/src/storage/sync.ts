@@ -33,7 +33,8 @@ export async function syncOne<T>(options: {
 }): Promise<{ apply: T | null; seen: Seen | undefined }> {
   const { docs, name, local, seen, merge, digest = hash } = options;
   const top = await docs.get(head(name));
-  if (!top) return { apply: null, seen: local === null ? undefined : await upload(docs, name, local, undefined, digest) };
+  // A copy seen before and now gone means the account was deleted elsewhere: do not put it back.
+  if (!top) return { apply: null, seen: local === null || seen ? seen : await upload(docs, name, local, undefined, digest) };
   const changedHere = local !== null && digest(local) !== seen?.hash;
   if (top.savedAt === seen?.savedAt) {
     return { apply: null, seen: changedHere ? await upload(docs, name, local!, top.savedAt, digest) : seen };
@@ -47,7 +48,7 @@ export async function syncOne<T>(options: {
 /** Upload a change made on this device. False when another device has written since. */
 export async function pushOne<T>(docs: DocStore, name: SnapshotName, data: T, seen: Seen | undefined, digest: (d: T) => string = hash): Promise<Seen | false> {
   const top = await docs.get(head(name));
-  if (top && top.savedAt !== seen?.savedAt) return false;
+  if (top?.savedAt !== seen?.savedAt) return false;
   if (seen && digest(data) === seen.hash) return seen;
   return upload(docs, name, data, top?.savedAt, digest);
 }

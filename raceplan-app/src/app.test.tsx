@@ -62,6 +62,13 @@ describe('RACEPLAN app smoke test', () => {
     await go('strategy');
     expect(host.textContent).toContain('ESTIMATED ELAPSED TIME');
     expect(host.textContent).toContain('PROJECTED FINISH DATE');
+    const open = [...host.querySelectorAll('button')].find((b) => b.textContent === 'RACE-DAY SHEET')!;
+    await act(async () => open.click());
+    const sheet = document.querySelector('.sheet-overlay')!;
+    expect(sheet.textContent).toContain('Trail Des Gombak');
+    expect(sheet.textContent).toContain('CP1');
+    await act(async () => [...sheet.querySelectorAll('button')].find((b) => b.textContent?.includes('BACK'))!.click());
+    expect(document.querySelector('.sheet-overlay')).toBeNull();
     await go('overview');
     expect(host.textContent).toContain('Expected finish');
     expect(host.textContent).toContain('Trail Des Gombak');

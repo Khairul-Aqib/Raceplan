@@ -91,6 +91,8 @@ export interface Stop {
   minutes: number;
   source: string;
   notes: string;
+  /** Clock time (HH:MM) by which the runner must reach this checkpoint. */
+  cutoff?: string;
 }
 
 export interface Feature {

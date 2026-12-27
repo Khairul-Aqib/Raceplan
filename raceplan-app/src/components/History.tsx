@@ -101,7 +101,7 @@ export function History() {
     }
   };
   return (
-    <section className="page active">
+    <section className="page active" id="report">
       <Card>
         <Eyebrow>TRAINING HISTORY</Eyebrow>
         <h2>Previous training sessions</h2>

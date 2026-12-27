@@ -4,6 +4,7 @@ import { fmtHM } from '../domain/time';
 import type { Feature, Segment, Stop } from '../domain/types';
 import { useStore } from '../state/store';
 import { useStrategy } from '../state/selectors';
+import { CourseMap } from './CourseMap';
 import { Card, Eyebrow, Metric, Notice, SelectField, TextField } from './ui';
 
 function RaceFormatCard() {
@@ -219,7 +220,7 @@ function StopItem({ s }: { s: Stop }) {
   const removeStop = useStore((x) => x.removeStop);
   return (
     <div className="stop-item">
-      <div><b>KM {s.km.toFixed(1)} · {s.type}</b><small>{s.minutes} min planned · {s.notes || 'No notes'}</small><small>Source: {s.source}</small></div>
+      <div><b>KM {s.km.toFixed(1)} · {s.type}</b><small>{s.minutes} min planned · {s.notes || 'No notes'}{s.cutoff ? ` · cutoff ${s.cutoff}` : ''}</small><small>Source: {s.source}</small></div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span className="status">PLANNED</span>
         <button type="button" className="btn secondary" style={{ padding: '6px 9px', fontSize: 10 }} aria-label={`Remove ${s.type} at kilometre ${s.km}`} onClick={() => removeStop(s.id)}>REMOVE</button>
@@ -256,13 +257,14 @@ function StopsCard() {
   const [minutes, setMinutes] = useState('10');
   const [source, setSource] = useState(STOP_SOURCES[0]);
   const [notes, setNotes] = useState('');
+  const [cutoff, setCutoff] = useState('');
   const [error, setError] = useState('');
   const submit = () => {
     if (!km.trim()) return setError('Enter checkpoint distance in km.');
     if (!minutes.trim()) return setError('Enter planned stop duration in minutes.');
-    const err = addStop({ km: Number(km), type, minutes: Number(minutes), source, notes: notes.trim() });
+    const err = addStop({ km: Number(km), type, minutes: Number(minutes), source, notes: notes.trim(), ...(cutoff ? { cutoff } : {}) });
     setError(err ?? '');
-    if (!err) { setKm(''); setNotes(''); }
+    if (!err) { setKm(''); setNotes(''); setCutoff(''); }
   };
   return (
     <Card>
@@ -278,6 +280,7 @@ function StopsCard() {
         <SelectField label="Information source" value={source} onChange={(e) => setSource(e.target.value)}>{STOP_SOURCES.map((t) => <option key={t}>{t}</option>)}</SelectField>
       </div>
       <TextField label="Notes / services available" placeholder="e.g. water, hot food, drop bag, sleeping area" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <TextField id="stopCutoff" label="Checkpoint cutoff (clock time), optional" type="time" value={cutoff} onChange={(e) => setCutoff(e.target.value)} hint="Shown on the race-day sheet for point-to-point races." />
       <button className="btn" type="button" onClick={submit}>ADD CHECKPOINT / STOP</button>
       {error ? <Notice style={{ marginTop: 12 }}>{error}</Notice> : null}
       <div style={{ marginTop: 12 }}>{stops.length ? stops.map((s) => <StopItem key={s.id} s={s} />) : <div className="muted">No checkpoints added yet.</div>}</div>
@@ -297,6 +300,7 @@ function StopsCard() {
 export function Course() {
   return (
     <section className="page active">
+      <CourseMap />
       <RaceFormatCard />
       <ScheduleCard />
       <CourseOverviewCard />

@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { fmtHM, raceClockAt } from '../domain/time';
 import type { SimRow, SimulationResult } from '../domain/simulation';
 import { useStore } from '../state/store';
 import { useStrategy } from '../state/selectors';
+import { RaceSheet } from './RaceSheet';
 import { Card, Eyebrow, Metric, Notice, SelectField, TextField } from './ui';
 
 const fmtRecoveryDelta = (mins: number) => {
@@ -266,6 +268,7 @@ function Summary({ result }: { result: SimulationResult }) {
 export function Strategy() {
   const { strategy, setStrategy, race, ownershipConfirmed, setOwnership } = useStore();
   const state = useStrategy();
+  const [sheet, setSheet] = useState(false);
   const print = () => {
     document.body.classList.add('print-strategy');
     window.print();
@@ -275,7 +278,7 @@ export function Strategy() {
   const first = result?.rows[0];
   const carb = Number(strategy.carb) || 40;
   return (
-    <section className="page active">
+    <section className="page active" id="strategy">
       <Card>
         <Eyebrow>STAGE 02 → 03 · YOUR RACE EXECUTION</Eyebrow>
         <h2>Build your race strategy</h2>
@@ -324,6 +327,7 @@ export function Strategy() {
               : state.message}
         </div>
         <div className="btnline">
+          <button className="btn" type="button" disabled={!result} onClick={() => setSheet(true)}>RACE-DAY SHEET</button>
           <button className="btn secondary" type="button" onClick={print}>PRINT RACE PLAN</button>
         </div>
         <Notice>
@@ -331,6 +335,8 @@ export function Strategy() {
           Fuelling targets are planning inputs and must be practised in training.
         </Notice>
       </Card>
+
+      {sheet && result ? <RaceSheet result={result} onClose={() => setSheet(false)} /> : null}
 
       <Card>
         <h2>Segment execution plan</h2>

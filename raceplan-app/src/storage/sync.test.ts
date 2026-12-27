@@ -48,6 +48,18 @@ describe('account sync', () => {
     expect(b.data).toEqual([2]);
   });
 
+  it('does not put a deleted cloud copy back from another device', async () => {
+    const docs = memory();
+    const a = phone(docs);
+    a.data = [1];
+    await a.sync();
+    await docs.remove('snapshots/history'); // account deleted elsewhere
+    expect(await pushOne(docs, 'history', [1, 2], a.seen)).toBe(false);
+    await a.sync();
+    expect(await docs.get('snapshots/history')).toBeNull();
+    expect(a.data).toEqual([1]);
+  });
+
   it('refuses to upload over another device and merges on the next load', async () => {
     const docs = memory();
     const a = phone(docs), b = phone(docs);

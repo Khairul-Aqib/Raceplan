@@ -1,5 +1,5 @@
 /**
- * Optional email and password account. Signed out, nothing leaves the device.
+ * Email and password account, required to open the app once Firebase is configured.
  * Signed in, the device copy and Firestore are kept in step.
  */
 import type { SnapshotName } from './cloud';
@@ -35,6 +35,8 @@ interface Hooks {
   flush: () => Promise<void>;
   /** The device copy was replaced, so the app must load it again. */
   reload: () => void;
+  /** Stop saving, so data that is being erased is not written back. */
+  halt: () => void;
 }
 let hooks: Hooks;
 let user: User | null = null;
@@ -47,7 +49,7 @@ function load() {
 }
 const connect = () => (firebase ??= load().catch((e) => { firebase = null; throw e; }));
 
-const status = (s: CloudStatus) => hooks.onState(user?.email ?? null, s);
+const status = (s: CloudStatus) => hooks?.onState(user?.email ?? null, s);
 const enqueue = (work: () => Promise<void>) => {
   queue = queue.then(work).catch(() => status('failed')); // the device copy is intact
   return queue;
@@ -89,20 +91,25 @@ async function sync() {
   if (history.apply || workspace.apply || prefs.apply) hooks.reload();
 }
 
+let watching = false;
+function watch(fb: Awaited<ReturnType<typeof load>>) {
+  if (watching || !hooks) return;
+  watching = true;
+  fb.onUser((u) => {
+    const isNew = u?.uid !== user?.uid;
+    user = u;
+    if (!u) { synced = false; status('signed out'); }
+    else if (isNew) { synced = false; status('syncing'); void enqueue(sync); }
+  });
+  window.addEventListener('online', () => { if (user && !synced) void enqueue(sync); });
+}
+
 /** Call once the app has loaded its own data. */
 export async function startAccount(next: Hooks): Promise<void> {
-  const started = !!hooks;
   hooks = next;
-  if (started || !accountsAvailable) return;
+  if (!accountsAvailable) return;
   try {
-    const fb = await connect();
-    fb.onUser((u) => {
-      const changed = u?.uid !== user?.uid;
-      user = u;
-      if (!u) { synced = false; status('signed out'); }
-      else if (changed) { synced = false; void enqueue(sync); }
-    });
-    window.addEventListener('online', () => { if (user && !synced) void enqueue(sync); });
+    watch(await connect());
   } catch {
     hooks.onState(null, 'failed');
   }
@@ -125,6 +132,7 @@ export function changed(name: SnapshotName): void {
 
 const MESSAGES: Record<string, string> = {
   'auth/invalid-credential': 'Email or password is incorrect.',
+  'auth/wrong-password': 'Password is incorrect.',
   'auth/invalid-email': 'Enter a valid email address.',
   'auth/missing-password': 'Enter your password.',
   'auth/weak-password': 'Use a password of at least 6 characters.',
@@ -138,6 +146,7 @@ const MESSAGES: Record<string, string> = {
 export async function authAction(action: 'signIn' | 'signUp' | 'reset' | 'signOut', email = '', password = ''): Promise<string | null> {
   try {
     const fb = await connect();
+    watch(fb); // in case the first connection at startup failed
     if (action === 'signOut') await fb.signOut();
     else if (action === 'reset') await fb.reset(email.trim());
     else await fb[action](email.trim(), password);
@@ -145,4 +154,32 @@ export async function authAction(action: 'signIn' | 'signUp' | 'reset' | 'signOu
   } catch (e: any) {
     return MESSAGES[e?.code] ?? 'Something went wrong. Try again.';
   }
+}
+
+/** Erase the account, its cloud backup and this device's data. Returns an error message, or does not return. */
+export async function deleteAccount(password: string): Promise<string | null> {
+  try {
+    const fb = await connect();
+    const who = fb.user();
+    if (!who) return 'Sign in again, then delete the account.';
+    await fb.confirmPassword(password); // nothing is removed unless this passes
+    // Queued behind any upload in progress, so it cannot recreate what is deleted.
+    const removal = queue.then(async () => {
+      synced = false;
+      await fb.deleteData(who.uid);
+      writeMeta({ uid: who.uid }); // if the last step fails, the next load uploads again
+      await fb.deleteUser();
+    });
+    queue = removal.catch(() => {});
+    await removal;
+  } catch (e: any) {
+    if (e?.code === 'auth/invalid-credential') return 'Password is incorrect.';
+    return MESSAGES[e?.code] ?? 'Could not delete the account. Try again.';
+  }
+  hooks.halt();
+  await device.wipeDevice();
+  localStorage.removeItem(SYNC_KEY);
+  localStorage.removeItem('raceplan_signed_in');
+  window.location.reload();
+  return null;
 }

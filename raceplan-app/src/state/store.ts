@@ -40,6 +40,8 @@ interface State {
   storageMode: string;
   cloudStatus: CloudStatus;
   accountEmail: string | null;
+  /** Null until Firebase has said who, if anyone, is signed in. */
+  signedIn: boolean | null;
   profile: Profile;
   fuel: FuelProfile;
   fuelStatus: string;
@@ -124,6 +126,7 @@ const saved0 = readPrefs();
 // Writes wait for the initial load, so an early import cannot replace history that has not been read yet.
 let ready: Promise<unknown> = Promise.resolve();
 
+const SIGNED_IN_KEY = 'raceplan_signed_in';
 const newRaceId = () => `race-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 const blankRace = (): RaceRecord => ({
   id: newRaceId(),
@@ -161,6 +164,7 @@ export const useStore = create<State>((set, get) => ({
   storageMode: 'unknown',
   cloudStatus: 'signed out',
   accountEmail: null,
+  signedIn: readString(SIGNED_IN_KEY, '') ? true : null,
   profile: { runnerName: 'Trail Runner', age: '', weight: '', weekly: '', longrun: '', experience: 'Intermediate', resthr: '', maxhr: '', lthr: '', gut: 'some' },
   fuel: saved0.fuel,
   fuelStatus: 'Fuel preference is saved on this device.',
@@ -273,14 +277,19 @@ export const useStore = create<State>((set, get) => ({
     ready = ready.then(run, run).then(() => {
       refreshIfStale();
       void startAccount({
-        onState: (accountEmail, cloudStatus) => set({ accountEmail, cloudStatus }),
+        onState: (accountEmail, cloudStatus) => {
+          // Remembered so the app opens at once, also offline, without flashing the sign-in screen.
+          if (accountEmail) writeString(SIGNED_IN_KEY, '1');
+          else if (cloudStatus === 'signed out') writeString(SIGNED_IN_KEY, '');
+          const signedIn = accountEmail ? true : cloudStatus === 'signed out' ? false : get().signedIn === true;
+          set({ accountEmail, cloudStatus, signedIn });
+        },
         flush: () => flushWorkspace(),
         reload: () => {
-          autosave = false; // what is on screen is now out of date
-          if (timer) clearTimeout(timer);
-          timer = null;
+          haltSaving(); // what is on screen is now out of date
           window.location.reload();
         },
+        halt: haltSaving,
       });
     });
     return ready as Promise<void>;
@@ -460,6 +469,12 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let writing: Promise<void> = Promise.resolve();
 
 const SAVED_KEYS = ['profile', 'race', 'strategy', 'report', 'ownershipConfirmed', 'lat', 'lon', 'course', 'courseFile', 'stops', 'features', 'forecast', 'activities', 'fuel', 'raceId', 'otherRaces'] as const;
+
+function haltSaving(): void {
+  autosave = false;
+  if (timer) clearTimeout(timer);
+  timer = null;
+}
 
 /** Apply a saved setup, leaving alone anything edited while it was loading. */
 function restoreWorkspace(w: Workspace): void {
